@@ -1,5 +1,12 @@
 #!/bin/sh
-# One cron run. flock stops overlapping runs when big clips take longer than the interval.
+# One sweep. In listen mode, asks the running listener to sweep rather than
+# starting a second Ring session, which would fight it over the rotating token.
+if pid=$(pgrep -f 'node src/listen.mjs'); then
+  kill -USR1 $pid && echo "asked the listener (pid $pid) to sweep; see docker logs"
+  exit 0
+fi
+
+# Cron mode: flock stops overlapping runs when big clips take longer than the interval.
 log=${DATA_DIR:-/data}/fetch.log
 
 # Keep the log from growing forever.

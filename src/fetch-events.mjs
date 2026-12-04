@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, chmodSy
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import * as path from 'path'
+import { pathToFileURL } from 'url'
 
 const DATA_DIR = process.env.DATA_DIR ?? '/data'
 // Kept outside DATA_DIR so tools that read the archive never see the Ring login.
@@ -24,7 +25,7 @@ const EVENT_KINDS = new Set((process.env.EVENT_KINDS ?? 'motion,ding').split(','
 const MAX_VIDEO_ATTEMPTS = 12
 const PAGE_SIZE = 50
 
-const log = (...args) => console.log(new Date().toISOString(), ...args)
+export const log = (...args) => console.log(new Date().toISOString(), ...args)
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
@@ -97,7 +98,7 @@ const storeEvent = async (camera, cameraSlug, ev) => {
   return false
 }
 
-const syncCamera = async (camera) => {
+export const syncCamera = async (camera) => {
   const cameraSlug = slug(camera.name)
   const hasHistory = existsSync(path.join(DATA_DIR, cameraSlug))
   const oldest = Date.now() - BACKFILL_DAYS * 864e5
@@ -129,17 +130,22 @@ const syncCamera = async (camera) => {
   log(`${camera.name}: checked ${seen} events`)
 }
 
-const main = async () => {
+export const openRing = () => {
   if (!existsSync(TOKEN_PATH)) throw new Error(`missing ${TOKEN_PATH} - run ring-auth-cli, see README.md`)
 
   const ringApi = new RingApi({ refreshToken: readFileSync(TOKEN_PATH, 'utf-8').trim() })
 
-  // Ring rotates the refresh token on use; persist it or the next run fails.
+  // Ring rotates the refresh token on use (it also carries the push credentials);
+  // persist it or the next start fails.
   ringApi.onRefreshTokenUpdated.subscribe(({ newRefreshToken }) => {
     writeFileSync(TOKEN_PATH, newRefreshToken)
     chmodSync(TOKEN_PATH, 0o600)
   })
+  return ringApi
+}
 
+const main = async () => {
+  const ringApi = openRing()
   const cameras = await ringApi.getCameras()
   let failed = false
   for (const camera of cameras) {
@@ -154,9 +160,12 @@ const main = async () => {
   return failed ? 1 : 0
 }
 
-main()
-  .then((code) => process.exit(code))
-  .catch((err) => {
-    log(`fatal: ${err?.message ?? err}`)
-    process.exit(1)
-  })
+// Run a one-off sweep when executed directly (cron mode, or `fetch.sh` by hand).
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main()
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      log(`fatal: ${err?.message ?? err}`)
+      process.exit(1)
+    })
+}
