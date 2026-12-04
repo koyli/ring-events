@@ -3,7 +3,18 @@
 // camera as a safety net for any push that goes missing.
 
 import { appendFileSync, existsSync, renameSync, statSync } from 'fs'
+import { createRequire } from 'module'
+import * as path from 'path'
+import { useLogger } from 'ring-client-api/util'
 import { openRing, syncCamera, log } from './fetch-events.mjs'
+
+// ring-client-api otherwise only logs with DEBUG=ring, which hides push
+// registration and connection failures.
+const text = (m) => (m instanceof Error ? m.message : typeof m === 'string' ? m : JSON.stringify(m))
+useLogger({
+  logInfo: (...m) => log('ring:', ...m.map(text)),
+  logError: (m) => log('ring error:', text(m)),
+})
 
 // Minutes between full sweeps of every camera.
 const SWEEP_MINUTES = Number(process.env.SWEEP_MINUTES ?? 15)
@@ -39,6 +50,26 @@ for (const name of ['warn', 'error']) {
       return
     }
     write(...args)
+  }
+}
+
+// Ring's pushes now carry a two-part key header, `dh=<key>; p256ecdsa=<key>`, but
+// @eneris/push-receiver 4.3 takes everything after `dh=` as the key, so it can't
+// decrypt any of them. Keep only the `dh` and `salt` parts before it decrypts.
+{
+  const require = createRequire(import.meta.url)
+  const dir = path.dirname(require.resolve('@eneris/push-receiver'))
+  const decrypt = require(path.join(dir, 'utils/decrypt.js'))
+  const original = decrypt.default
+  const only = (value, name) =>
+    value.split(/[;,]/).map((p) => p.trim()).find((p) => p.startsWith(name + '=')) ?? value
+  decrypt.default = (object, keys) => {
+    const appData = object.appData.map((item) =>
+      item.key === 'crypto-key' ? { ...item, value: only(item.value, 'dh') }
+        : item.key === 'encryption' ? { ...item, value: only(item.value, 'salt') }
+        : item,
+    )
+    return original({ ...object, appData }, keys)
   }
 }
 
