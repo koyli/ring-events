@@ -6,6 +6,8 @@ ARG GID=1000
 
 ENV DATA_DIR=/data \
     TOKEN_PATH=/config/ring-token \
+    MODE=listen \
+    SWEEP_MINUTES=15 \
     CRON_SCHEDULE="*/5 * * * *"
 
 WORKDIR /app

@@ -12,6 +12,8 @@ services:
       - ${DATA_PATH:-./data}:/data
       - ${CONFIG_PATH:-./config}:/config
     environment:
+      - MODE=${MODE:-listen}
+      - SWEEP_MINUTES=${SWEEP_MINUTES:-15}
       - CRON_SCHEDULE=${CRON_SCHEDULE:-*/5 * * * *}
       - BACKFILL_DAYS=${BACKFILL_DAYS:-7}
       - RECHECK_HOURS=${RECHECK_HOURS:-24}

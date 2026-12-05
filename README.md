@@ -1,6 +1,6 @@
 # ring-events
 
-A container that archives Ring camera events. On a cron schedule (every 5 minutes by default) it pulls new motion and doorbell (ding) events from every camera on the account and saves:
+A container that archives Ring camera events. It stays connected to Ring and, when a camera's push notification arrives, pulls that camera's new motion and doorbell (ding) events within seconds; every 15 minutes it also sweeps every camera in case a push went missing. It saves:
 
     data/<camera>/<YYYY-MM-DD>/<HHMMSS>-<kind>-<ding_id>.json   event metadata (times are UTC)
     data/<camera>/<YYYY-MM-DD>/<HHMMSS>-<kind>-<ding_id>.mp4    the clip (needs Ring Protect)
@@ -30,12 +30,12 @@ Built on [ring-client-api](https://github.com/dgreif/ring).
 
        read -rs T && printf %s "$T" > config/ring-token && chmod 600 config/ring-token; unset T
 
-The next scheduled run picks it up. Ring rotates the token on each use and the container saves the new one, so don't share it with other Ring tools.
+Then restart the container (`docker-compose restart`) so the listener picks it up. Ring rotates the token on each use and the container saves the new one, so don't share it with other Ring tools.
 
 ## Operating
 
 - Logs: `docker logs -f ring-events` (also `data/fetch.log`)
-- Run now: `docker-compose exec -u ring ring-events fetch.sh`
+- Sweep now: `docker-compose exec -u ring ring-events fetch.sh` (in listen mode this asks the running listener to sweep, so the token isn't used by two sessions at once)
 - Update: `git pull && docker-compose up -d --build`
 
-Settings (in `.env`): `CRON_SCHEDULE` (default `*/5 * * * *`), `BACKFILL_DAYS` (events older than this are ignored; also how far back the first run goes, default 7), `RECHECK_HOURS` (how long to retry clips that aren't ready, default 24), `DATA_PATH` (archive folder, default `./data`), `CONFIG_PATH` (token folder, default `./config`), `EVENT_KINDS` (comma-separated Ring event kinds to keep, default `motion,ding`; others include `on_demand`, `on_demand_link`, `alarm`).
+Settings (in `.env`): `MODE` (`listen`, the default, or `cron` for the old poll-only behaviour), `SWEEP_MINUTES` (full sweep interval in listen mode, default 15), `CRON_SCHEDULE` (cron mode only, default `*/5 * * * *`), `BACKFILL_DAYS` (events older than this are ignored; also how far back the first run goes, default 7), `RECHECK_HOURS` (how long to retry clips that aren't ready, default 24), `DATA_PATH` (archive folder, default `./data`), `CONFIG_PATH` (token folder, default `./config`), `EVENT_KINDS` (comma-separated Ring event kinds to keep, default `motion,ding`; others include `on_demand`, `on_demand_link`, `alarm`).
